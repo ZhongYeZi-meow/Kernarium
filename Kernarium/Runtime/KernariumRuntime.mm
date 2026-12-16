@@ -1884,6 +1884,11 @@ public:
 #if KERNARIUM_RUNTIME_ANDROID_GUEST
             if (!retry)
                 chooseAndroidBoot(restarts);
+#if KERNARIUM_ANDROID_KERNELSU
+            if (androidBoot_.kind() != uml::android::RamdiskKind::stock)
+                throw std::runtime_error(
+                    "KernelSU automation requires the stock ramdisk");
+#endif
             /* The record says which ramdisk this boot starts with, so that an
              * application reads from it, and not from what it asked for,
              * whether a boot that did not finish was the root ramdisk's: a
@@ -2834,6 +2839,20 @@ int runtimeRun(
         try {
             const std::filesystem::path release = boot->android_release_path;
             const std::filesystem::path dataDisk = boot->android_data_disk_path;
+#if KERNARIUM_ANDROID_KERNELSU
+            NSURL* library =
+                [NSFileManager.defaultManager URLsForDirectory:NSLibraryDirectory
+                                                    inDomains:NSUserDomainMask].firstObject;
+            const char* directory = library.fileSystemRepresentation;
+            if (directory == nullptr ||
+                !kernarium::androidroot::acceptsKernelSuBoot(
+                    *boot, directory, dataDisk))
+                throw std::runtime_error(
+                    "KernelSU automation requires a normal boot of the "
+                    "kernelsu test instance with Magisk and safe start off");
+            std::fputs("Kernarium: Android kernel uses built-in KernelSU\n",
+                       stderr);
+#endif
             /* Locked from the data disk's preparation to the identity's
              * resolution: a start that creates the disk and a start that
              * finds it are not interleaved. The identity comes from the file

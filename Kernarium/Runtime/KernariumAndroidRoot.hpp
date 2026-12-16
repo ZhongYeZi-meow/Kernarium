@@ -5,6 +5,8 @@
 #include "block/android_boot.hpp"
 
 #include <cstddef>
+#include <cstdint>
+#include <filesystem>
 
 namespace kernarium::androidroot {
 
@@ -45,6 +47,24 @@ inline constexpr std::size_t bootSizeBeforeSafeMode =
     return boot.struct_size >=
                bootSizeBeforeSafeMode + sizeof(boot.android_safe_mode) &&
            boot.android_safe_mode != 0U;
+}
+
+/* A KernelSU automation framework has a single kernel. Restrict it to
+ * the dedicated test disk and the release's unmodified normal ramdisk.
+ * Resolve the existing parent directories even on the first start, before
+ * the disk itself exists. */
+[[nodiscard]] inline bool acceptsKernelSuBoot(
+    const kernarium_runtime_boot& boot, const std::filesystem::path& library,
+    const std::filesystem::path& disk)
+{
+    if (boot.android_boot_mode !=
+            static_cast<std::uint32_t>(uml::android::BootMode::normal) ||
+        rootMode(boot) != uml::android::RootMode::off || safeMode(boot) ||
+        !library.is_absolute() || !disk.is_absolute())
+        return false;
+    const auto expected = std::filesystem::weakly_canonical(library) /
+                          "TestGuests" / "kernelsu" / "data.img";
+    return std::filesystem::weakly_canonical(disk) == expected;
 }
 
 } // namespace kernarium::androidroot

@@ -37,6 +37,36 @@ elseif(_kernarium_artifact_family STREQUAL "mainline-6.18")
 else()
     message(FATAL_ERROR "KernariumRuntime requires the mainline-6.18 or Android 17 artifact")
 endif()
+option(
+    UML_ANDROID17_KERNELSU
+    "Use a pinned built-in KernelSU bundle for isolated Android automation runs"
+    OFF
+)
+if(KERNARIUM_RUNTIME_ANDROID_GUEST)
+    file(STRINGS "${UML_ANDROID17_KERNEL_ARTIFACT_DIR}/kernel/config" _kernarium_config)
+    if("CONFIG_KSU=y" IN_LIST _kernarium_config AND NOT UML_ANDROID17_KERNELSU)
+        message(FATAL_ERROR "A built-in KernelSU bundle requires UML_ANDROID17_KERNELSU")
+    endif()
+endif()
+if(UML_ANDROID17_KERNELSU)
+    if(NOT KERNARIUM_RUNTIME_ANDROID_GUEST OR NOT UML_KERNARIUM_AUTOMATION_HARNESS)
+        message(FATAL_ERROR "KernelSU requires an Android automation runtime")
+    endif()
+    # The normal artifact import has already checked the ABI, slice and page
+    # size. Check the profile of the very same image before signing it.
+    foreach(_required IN ITEMS
+        "CONFIG_KSU=y"
+        "CONFIG_SECURITY_SELINUX=y"
+        "# CONFIG_KSU_DISABLE_MANAGER is not set"
+        "# CONFIG_KSU_DISABLE_POLICY is not set"
+        "# CONFIG_MODULES is not set"
+    )
+        if(NOT _required IN_LIST _kernarium_config)
+            message(FATAL_ERROR "KernelSU automation requires ${_required}")
+        endif()
+    endforeach()
+endif()
+
 # The hardware keyboard, mouse and pointer: an Android guest has them, and so
 # does the x86-64 Linux guest, which an application with a keyboard runs.
 if(KERNARIUM_RUNTIME_ANDROID_GUEST OR KERNARIUM_RUNTIME_X86_64_GUEST)
@@ -189,6 +219,7 @@ target_compile_definitions(
         KERNARIUM_RUNTIME_HARDWARE_INPUT=${KERNARIUM_RUNTIME_HARDWARE_INPUT}
         KERNARIUM_RUNTIME_GUEST_FLAVOR=${KERNARIUM_RUNTIME_GUEST_FLAVOR}
         UML_GPU_SOFTWARE_RENDERER=$<BOOL:${UML_GPU_SOFTWARE_RENDERER}>
+        KERNARIUM_ANDROID_KERNELSU=$<BOOL:${UML_ANDROID17_KERNELSU}>
         KERNARIUM_AUTOMATION_HARNESS=${_kernarium_automation_harness}
         KERNARIUM_AUTOMATION_ADB_AUTH=${_kernarium_automation_adb_auth}
         KERNARIUM_SIMULATOR_AUDIO_OUTPUT=${_kernarium_simulator_audio_output}

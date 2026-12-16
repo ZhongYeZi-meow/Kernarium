@@ -655,6 +655,29 @@ variables) drive state without UI interaction. The harness controls are in
 lines. See [Kernarium's automation runs](../Kernarium/README.md#automation-runs)
 for runtime overrides specific to the Android automation build.
 
+For a built-in KernelSU experiment, use a separate checkout with the
+[Android automation runtime](../Kernarium/README.md#automation-runs).
+Configure the relevant preset with a trusted, compatible Android 17 arm64
+4 KiB bundle built with KernelSU, its Manager and policy support, SELinux
+and no loadable modules. For the Simulator, run
+
+```sh
+cmake --preset kernarium-ios-simulator-android-automation \
+  -DUML_ANDROID17_KERNEL_ARTIFACT_DIR="$KERNELSU_BUNDLE" \
+  -DUML_ANDROID17_KERNELSU=ON
+cmake --build --preset kernarium-ios-simulator-android-automation
+```
+
+Run `Kernarium/scripts/package-ios-frameworks.sh --runtimes android --sdk simulator --android-automation`
+before building Andarium in Xcode. For a device,
+use `kernarium-ios-device-android-automation` and `--sdk device`. Launch
+Andarium with `ANDARIUM_GUEST_INSTANCE=kernelsu` and `ANDARIUM_START=normal`.
+This framework carries only the supplied kernel. It refuses other instances,
+Magisk, safe start and recovery, including restarts into recovery. Install
+the matching Manager separately inside Android. Use the regular framework
+for ordinary guests. To reuse a build directory, clear both CMake settings
+and rebuild and repackage the runtime.
+
 UI probes can open a guestless session. Harness instances isolate guest data
 under `Library/TestGuests/` and support low-space pause testing; the device
 runner and the JIT debugger refuse an Andarium launch that names none

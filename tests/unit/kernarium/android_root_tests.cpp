@@ -121,11 +121,38 @@ void theSafeWordIsFollowedOnlyByTheDisplayEdgesPointerAndTheApiIsTheOneThatAdded
     require(KERNARIUM_RUNTIME_API_VERSION >= 47U);
 }
 
+void kernelSuRequiresItsOwnNormalTestBoot()
+{
+    const auto library = std::filesystem::current_path() / "Library";
+    const auto disk = library / "TestGuests" / "kernelsu" / "data.img";
+    auto boot = request(0U);
+    using uml::android::BootMode;
+    boot.android_boot_mode = static_cast<std::uint32_t>(BootMode::normal);
+    require(acceptsKernelSuBoot(boot, library, disk));
+    require(!acceptsKernelSuBoot(boot, library, library / "Guest" / "data.img"));
+    require(!acceptsKernelSuBoot(
+        boot, library, library / "TestGuests" / "other" / "data.img"));
+    require(!acceptsKernelSuBoot(boot, library, "data.img"));
+    require(!acceptsKernelSuBoot(boot, library, disk.parent_path() / ".." / "data.img"));
+    boot.android_root = 1U;
+    require(!acceptsKernelSuBoot(boot, library, disk));
+    boot.android_root = 0U;
+    boot.android_safe_mode = 1U;
+    require(!acceptsKernelSuBoot(boot, library, disk));
+    boot.android_safe_mode = 0U;
+    boot.android_boot_mode = static_cast<std::uint32_t>(BootMode::recovery);
+    require(!acceptsKernelSuBoot(boot, library, disk));
+    boot.android_boot_mode = static_cast<std::uint32_t>(BootMode::automatic);
+    require(!acceptsKernelSuBoot(boot, library, disk));
+}
+
 } // namespace
 
 int main()
 {
     static constexpr uml::testing::NamedTest tests[] = {
+        {"kernelsu-requires-its-own-normal-test-boot",
+         kernelSuRequiresItsOwnNormalTestBoot},
         {"a-request-that-states-nothing-boots-the-releases-own-ramdisk",
          aRequestThatStatesNothingBootsTheReleasesOwnRamdisk},
         {"any-nonzero-word-asks-for-the-root-boot",
