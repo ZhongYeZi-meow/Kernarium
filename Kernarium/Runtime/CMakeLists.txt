@@ -37,36 +37,6 @@ elseif(_kernarium_artifact_family STREQUAL "mainline-6.18")
 else()
     message(FATAL_ERROR "KernariumRuntime requires the mainline-6.18 or Android 17 artifact")
 endif()
-option(
-    UML_ANDROID17_KERNELSU
-    "Use a pinned built-in KernelSU bundle for isolated Android automation runs"
-    OFF
-)
-if(KERNARIUM_RUNTIME_ANDROID_GUEST)
-    file(STRINGS "${UML_ANDROID17_KERNEL_ARTIFACT_DIR}/kernel/config" _kernarium_config)
-    if("CONFIG_KSU=y" IN_LIST _kernarium_config AND NOT UML_ANDROID17_KERNELSU)
-        message(FATAL_ERROR "A built-in KernelSU bundle requires UML_ANDROID17_KERNELSU")
-    endif()
-endif()
-if(UML_ANDROID17_KERNELSU)
-    if(NOT KERNARIUM_RUNTIME_ANDROID_GUEST OR NOT UML_KERNARIUM_AUTOMATION_HARNESS)
-        message(FATAL_ERROR "KernelSU requires an Android automation runtime")
-    endif()
-    # The normal artifact import has already checked the ABI, slice and page
-    # size. Check the profile of the very same image before signing it.
-    foreach(_required IN ITEMS
-        "CONFIG_KSU=y"
-        "CONFIG_SECURITY_SELINUX=y"
-        "# CONFIG_KSU_DISABLE_MANAGER is not set"
-        "# CONFIG_KSU_DISABLE_POLICY is not set"
-        "# CONFIG_MODULES is not set"
-    )
-        if(NOT _required IN_LIST _kernarium_config)
-            message(FATAL_ERROR "KernelSU automation requires ${_required}")
-        endif()
-    endforeach()
-endif()
-
 # The hardware keyboard, mouse and pointer: an Android guest has them, and so
 # does the x86-64 Linux guest, which an application with a keyboard runs.
 if(KERNARIUM_RUNTIME_ANDROID_GUEST OR KERNARIUM_RUNTIME_X86_64_GUEST)
@@ -110,6 +80,24 @@ if(NOT _kernarium_carrier_result EQUAL 0)
         "Kernarium kernel is unsafe for the signed iOS carrier:\n"
         "${_kernarium_carrier_output}${_kernarium_carrier_error}"
     )
+endif()
+
+# The primary artifact remains the experimental kernel (and owns its dSYM).
+# The second image is the stock Android kernel verified against the pinned descriptor.
+if(KERNARIUM_RUNTIME_ANDROID_GUEST)
+    set(_stock_image "${ANDARIUM_STOCK_BUNDLE}/kernel/vmlinux")
+    if(NOT IS_ABSOLUTE "${ANDARIUM_STOCK_BUNDLE}" OR NOT EXISTS "${_stock_image}")
+        message(FATAL_ERROR "A verified stock Android kernel is required")
+    endif()
+    file(SHA256 "${_stock_image}" _stock_sha)
+    file(SHA256 "${_kernarium_kernel_image}" _ksu_sha)
+    if(NOT _stock_sha STREQUAL ANDARIUM_STOCK_SHA256 OR
+       NOT _ksu_sha STREQUAL ANDARIUM_KSU_SHA256 OR _stock_sha STREQUAL _ksu_sha)
+        message(FATAL_ERROR "Android kernel pair differs from the verified inputs")
+    endif()
+    execute_process(COMMAND "${Python3_EXECUTABLE}" -B
+        "${PROJECT_SOURCE_DIR}/Kernarium/scripts/verify-signed-kernel-carrier.py"
+        --image "${_stock_image}" COMMAND_ERROR_IS_FATAL ANY)
 endif()
 
 add_library(
@@ -219,7 +207,6 @@ target_compile_definitions(
         KERNARIUM_RUNTIME_HARDWARE_INPUT=${KERNARIUM_RUNTIME_HARDWARE_INPUT}
         KERNARIUM_RUNTIME_GUEST_FLAVOR=${KERNARIUM_RUNTIME_GUEST_FLAVOR}
         UML_GPU_SOFTWARE_RENDERER=$<BOOL:${UML_GPU_SOFTWARE_RENDERER}>
-        KERNARIUM_ANDROID_KERNELSU=$<BOOL:${UML_ANDROID17_KERNELSU}>
         KERNARIUM_AUTOMATION_HARNESS=${_kernarium_automation_harness}
         KERNARIUM_AUTOMATION_ADB_AUTH=${_kernarium_automation_adb_auth}
         KERNARIUM_SIMULATOR_AUDIO_OUTPUT=${_kernarium_simulator_audio_output}
@@ -228,12 +215,15 @@ target_link_options(KernariumRuntime PRIVATE "LINKER:-force_load,$<TARGET_FILE:u
 # The framework code signature covers __TEXT pages. The loader aliases the
 # ELF's immutable executable pages from this aligned carrier into the
 # kernel's runtime-selected native window instead of creating anonymous code.
-target_link_options(
-    KernariumRuntime
-    PRIVATE
-        "LINKER:-sectcreate,__TEXT,__uml_elf,${_kernarium_kernel_image}"
-        "LINKER:-sectalign,__TEXT,__uml_elf,0x4000"
-)
+target_link_options(KernariumRuntime PRIVATE
+    "LINKER:-sectcreate,__TEXT,__uml_elf,${_kernarium_kernel_image}"
+    "LINKER:-sectalign,__TEXT,__uml_elf,0x4000")
+if(KERNARIUM_RUNTIME_ANDROID_GUEST)
+    target_link_options(KernariumRuntime PRIVATE
+        "LINKER:-sectcreate,__TEXT,__uml_stock,${_stock_image}"
+        "LINKER:-sectalign,__TEXT,__uml_stock,0x4000")
+    set_property(TARGET KernariumRuntime APPEND PROPERTY LINK_DEPENDS "${_stock_image}")
+endif()
 # A Linux guest boots the accepted base archive of its userspace architecture
 # and the generic per-run /init, carried beside the kernel as uml-darwin
 # carries them. Android boots its own ramdisk.
